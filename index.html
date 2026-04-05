@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="th">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thailand Rail Lines Map</title>
+
+    <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.css" rel="stylesheet">
+    <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;600&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        body { margin: 0; padding: 0; font-family: 'IBM Plex Sans Thai', sans-serif; }
+        #map { height: 100vh; width: 100%; }
+
+        #control-panel {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            z-index: 1000;
+            background: rgba(255,255,255,0.97);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(0,0,0,0.1);
+            border-radius: 12px;
+            padding: 16px;
+            width: 255px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.15);
+        }
+
+        .panel-title {
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: #7c3aed;
+            margin: 0 0 14px 0;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #e5e7eb;
+        }
+
+        .section-label {
+            font-size: 9px;
+            font-weight: 600;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: #9ca3af;
+            margin: 12px 0 8px 0;
+        }
+
+        .basemap-display {
+            background: #faf5ff;
+            border: 1.5px solid #7c3aed;
+            border-radius: 8px;
+            padding: 8px 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #7c3aed;
+        }
+
+        .layer-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 9px 0;
+            border-bottom: 1px solid #f3f4f6;
+            cursor: pointer;
+            user-select: none;
+        }
+        .layer-item:last-of-type { border-bottom: none; }
+
+        .toggle-wrap {
+            position: relative;
+            width: 36px;
+            height: 20px;
+            flex-shrink: 0;
+        }
+        .toggle-wrap input { opacity: 0; width: 0; height: 0; position: absolute; }
+        .toggle-track {
+            position: absolute;
+            inset: 0;
+            background: #d1d5db;
+            border-radius: 10px;
+            transition: background 0.2s;
+            cursor: pointer;
+        }
+        .toggle-track::after {
+            content: '';
+            position: absolute;
+            left: 3px; top: 3px;
+            width: 14px; height: 14px;
+            background: white;
+            border-radius: 50%;
+            transition: transform 0.2s;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+        }
+        .toggle-wrap input:checked ~ .toggle-track { background: var(--clr); }
+        .toggle-wrap input:checked ~ .toggle-track::after { transform: translateX(16px); }
+
+        /* Line swatch instead of dot */
+        .layer-line-swatch {
+            width: 24px;
+            height: 4px;
+            border-radius: 2px;
+            flex-shrink: 0;
+        }
+
+        .layer-info { flex: 1; }
+        .layer-name { font-size: 13px; font-weight: 600; color: #111827; }
+        .layer-desc { font-size: 10px; color: #9ca3af; margin-top: 1px; }
+
+        .count-badge {
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 10px;
+            background: #f3f4f6;
+            color: #6b7280;
+            padding: 2px 7px;
+            border-radius: 10px;
+            min-width: 40px;
+            text-align: center;
+        }
+
+        @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+        .blink { animation: blink 1s infinite; }
+
+        .legend {
+            margin-top: 12px;
+            padding-top: 10px;
+            border-top: 1px solid #e5e7eb;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .legend-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 11px;
+            color: #6b7280;
+        }
+        .legend-line {
+            width: 24px; height: 4px;
+            border-radius: 2px;
+            flex-shrink: 0;
+        }
+
+        #loading-overlay {
+            position: absolute;
+            inset: 0;
+            z-index: 500;
+            background: rgba(255,255,255,0.65);
+            backdrop-filter: blur(4px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            font-size: 14px;
+            color: #374151;
+            transition: opacity 0.4s;
+        }
+        #loading-overlay.hidden { opacity: 0; pointer-events: none; }
+        .spinner {
+            width: 36px; height: 36px;
+            border: 3px solid #e5e7eb;
+            border-top-color: #7c3aed;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        #zoom-badge {
+            position: absolute;
+            bottom: 36px;
+            left: 12px;
+            z-index: 999;
+            background: rgba(255,255,255,0.9);
+            border: 1px solid rgba(0,0,0,0.1);
+            border-radius: 6px;
+            padding: 4px 10px;
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 11px;
+            color: #6b7280;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="loading-overlay">
+        <div class="spinner"></div>
+        <div id="loading-text">กำลังโหลดข้อมูลเส้นทางรถไฟ…</div>
+    </div>
+
+    <div id="control-panel">
+        <div class="panel-title">Thailand Rail Lines</div>
+
+        <div class="section-label">Basemap</div>
+        <div class="basemap-display">
+            <span></span> Streets Map
+        </div>
+
+        <div class="section-label">ชั้นข้อมูล</div>
+
+        <!-- Layer 1: National Railway -->
+        <label class="layer-item" for="chk-rail" style="--clr:#dc2626">
+            <div class="toggle-wrap">
+                <input type="checkbox" id="chk-rail" checked
+                       onchange="toggleLayer('rail-layer', this.checked)">
+                <span class="toggle-track"></span>
+            </div>
+            <div class="layer-line-swatch" style="background:#dc2626"></div>
+            <div class="layer-info">
+                <div class="layer-name">เส้นทางรถไฟ</div>
+                <div class="layer-desc">National Railway (SRT) · OSM</div>
+            </div>
+            <span class="count-badge" id="rail-count"><span class="blink">…</span></span>
+        </label>
+
+        <!-- Layer 2: Metro / Light Rail / BTS -->
+        <label class="layer-item" for="chk-metro" style="--clr:#7c3aed">
+            <div class="toggle-wrap">
+                <input type="checkbox" id="chk-metro" checked
+                       onchange="toggleLayer('metro-layer', this.checked)">
+                <span class="toggle-track"></span>
+            </div>
+            <div class="layer-line-swatch" style="background:#7c3aed"></div>
+            <div class="layer-info">
+                <div class="layer-name">เส้นทางรถไฟฟ้า</div>
+                <div class="layer-desc">BTS / MRT / Monorail · OSM</div>
+            </div>
+            <span class="count-badge" id="metro-count"><span class="blink">…</span></span>
+        </label>
+
+        <div class="legend">
+            <div class="legend-row">
+                <div class="legend-line" style="background:#dc2626"></div>
+                เส้นทางรถไฟแห่งชาติ (สีแดง)
+            </div>
+            <div class="legend-row">
+                <div class="legend-line" style="background:#7c3aed"></div>
+                รถไฟฟ้า BTS/MRT/Monorail (สีม่วง)
+            </div>
+        </div>
+    </div>
+
+    <div id="zoom-badge">Zoom: 6.0</div>
+    <div id="map"></div>
+    <script src="main.js"></script>
+</body>
+</html>
